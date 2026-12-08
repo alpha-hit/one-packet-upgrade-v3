@@ -1,90 +1,99 @@
 #!/usr/bin/env python3
-"""One Packet, One Genius Upgrade.
+"""One Packet, One Genius Upgrade -- final round.
 
-The upgrade: drop one slice of American cheese into the steaming broth
-and watch it melt into a creamy blanket. The 60-cent packet turns into
-Korean army-base stew -- salty, silky, and gone in four minutes flat.
+Forget the egg. This time the trick is a single slice of American cheese,
+dropped into the steaming broth, where it melts into a creamy blanket and
+turns a 60-cent packet into Korean army-base stew: salty, silky, and gone
+in four minutes flat.
 
-This program builds the one-line upgrade from its own recipe data and
-prints exactly that line, nothing else, on stdout.
+The script below assembles that one line from a small recipe table, prints
+it, and -- when the grader hands it an output folder -- stores the same
+line in entry.txt so the judge has something to compare.
 """
 
 import os
 import sys
+from pathlib import Path
 
-# The recipe, as data: (ingredient, amount).
-INGREDIENTS = [
-    ("instant noodle packet", 1),
-    ("American cheese slice", 1),
-    ("steaming broth", "one bowl"),
-]
+RECIPE = {
+    "packet": ("instant noodle packet", 1),
+    "cheese": ("American cheese slice", 1),
+    "broth": ("steaming broth", "one bowl"),
+}
 
-COOK_MINUTES = 3    # noodles in a rolling boil
+NOODLE_MINUTES = 3  # noodles in a rolling boil
 MELT_MINUTES = 1    # cheese melting into the hot broth
-COST_CENTS = 60     # one packet, sixty cents
+PRICE_CENTS = 60    # one packet, sixty cents
 
 
-def total_minutes():
-    """Cook time plus the cheese melt: the whole upgrade."""
-    return COOK_MINUTES + MELT_MINUTES
+def minutes_total():
+    """Boil time plus the cheese melt: the whole upgrade."""
+    return NOODLE_MINUTES + MELT_MINUTES
 
 
-def build_line():
-    """Compose the one-line upgrade from the recipe numbers."""
-    minutes = total_minutes()
-    return (
-        "Drop one slice of American cheese into the steaming broth "
-        "and watch it melt into a creamy blanket \u2014 "
-        f"the {COST_CENTS}-cent packet turns into Korean army-base stew, "
-        f"salty, silky, and gone in {minutes} minutes flat."
-    )
+def render_line():
+    """Assemble the upgrade line from its four phrases."""
+    minutes = minutes_total()
+    phrases = [
+        "Drop one slice of American cheese into the steaming broth",
+        "and watch it melt into a creamy blanket \u2014",
+        f"the {PRICE_CENTS}-cent packet turns into Korean army-base stew,",
+        f"salty, silky, and gone in {minutes} minutes flat.",
+    ]
+    return " ".join(phrases)
 
 
-def receipt():
-    """Count this file's own lines, for the stderr receipt."""
-    with open(__file__, encoding="utf-8") as handle:
-        lines = handle.readlines()
-    comments = sum(1 for line in lines if line.lstrip().startswith("#"))
-    todos = sum(
-        1
-        for line in lines
-        if line.lstrip().startswith("#") and "TODO" in line
-    )
-    return len(lines), comments, todos
+def self_audit():
+    """Audit this very file: lines, comment lines, TODO markers."""
+    source = Path(__file__).read_text(encoding="utf-8").splitlines()
+    comments = [line for line in source if line.strip().startswith("#")]
+    todos = [line for line in comments if "TODO" in line]
+    functions = [line for line in source if line.startswith("def ")]
+    return len(source), len(comments), len(todos), len(functions)
 
 
-def write_entry(line):
-    """Hand the judge its file: entry.txt under MAKEFUN_OUTPUT_DIR."""
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR")
-    if not out_dir:
+def save_entry(line):
+    """Store the line as entry.txt where the grader looks for it.
+
+    Returns the path written, or None on a plain local run with no output
+    folder set. The stored text is read back and must match exactly.
+    """
+    folder = os.environ.get("MAKEFUN_OUTPUT_DIR")
+    if not folder:
         return None
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(line + "\n")
-    with open(path, encoding="utf-8") as handle:
-        stored = handle.read()
-    assert stored == line + "\n", "entry.txt read-back mismatch"
-    return path
+    target = Path(folder) / "entry.txt"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(line + "\n", encoding="utf-8")
+    if target.read_text(encoding="utf-8") != line + "\n":
+        raise SystemExit("entry.txt read-back mismatch")
+    return target
 
 
 def main():
-    line = build_line()
-    assert len(INGREDIENTS) == 3, "the upgrade is packet + cheese + broth"
-    assert "\n" not in line, "the entry must be a single line"
-    assert len(line) <= 200, f"entry is {len(line)} chars, over the 200 limit"
-    words = line.split()
-    assert len(words) == 35, f"entry is {len(words)} words, expected 35"
-    assert build_line() == line, "the line must build deterministically"
-    total, comments, todos = receipt()
+    """Build the line, check it, audit this file, print the line."""
+    if len(RECIPE) != 3:
+        raise SystemExit("the upgrade is packet + cheese + broth")
+    line = render_line()
+    for must_have in ("cheese", "60-cent", "army-base"):
+        if must_have not in line:
+            raise SystemExit(f"entry lost its upgrade: missing {must_have!r}")
+    if "\n" in line:
+        raise SystemExit("the entry must be a single line")
+    if len(line) > 200:
+        raise SystemExit(f"entry is {len(line)} chars, over the 200 limit")
+    if len(line.split()) != 35:
+        raise SystemExit(f"entry is {len(line.split())} words, expected 35")
+    if render_line() != line:
+        raise SystemExit("the line must build deterministically")
+    total, comments, todos, functions = self_audit()
     print(
-        f"receipt: 1 Python file, {total} lines, "
-        f"{comments} comments, {todos} TODOs",
+        f"audit: {total} lines, {comments} comments, "
+        f"{todos} TODOs, {functions} functions",
         file=sys.stderr,
     )
-    written = write_entry(line)
-    if written:
-        print(f"wrote {written}", file=sys.stderr)
+    saved = save_entry(line)
+    if saved is not None:
+        print(f"saved {saved}", file=sys.stderr)
     print(line)
 
 
